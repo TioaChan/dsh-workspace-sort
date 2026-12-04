@@ -31,6 +31,7 @@ class FakeElement {
   constructor(localName) {
     this.nodeType = 1
     this.localName = localName
+    this.markup = ''
     this.classes = new Set()
     this.classList = new FakeClassList(this)
     this.attributes = new Map()
@@ -48,6 +49,10 @@ class FakeElement {
     return this.childNodes
   }
 
+  get firstChild() {
+    return this.childNodes[0] ?? null
+  }
+
   get nextElementSibling() {
     if (this.parentNode === null) return null
     const siblings = this.parentNode.childNodes
@@ -60,6 +65,16 @@ class FakeElement {
 
   set textContent(value) {
     this.text = String(value)
+    for (const child of this.childNodes) child.parentNode = null
+    this.childNodes = []
+  }
+
+  get innerHTML() {
+    return this.markup
+  }
+
+  set innerHTML(value) {
+    this.markup = String(value)
     for (const child of this.childNodes) child.parentNode = null
     this.childNodes = []
   }
@@ -115,7 +130,13 @@ class FakeElement {
   }
 
   click() {
-    const event = { type: 'click', preventDefault() {}, stopPropagation() {} }
+    const event = {
+      type: 'click',
+      defaultPrevented: false,
+      propagationStopped: false,
+      preventDefault() { this.defaultPrevented = true },
+      stopPropagation() { this.propagationStopped = true },
+    }
     for (const { type, listener } of [...this.listeners]) {
       if (type === 'click') listener(event)
     }
@@ -246,7 +267,10 @@ const plugin = capturedModule.factory(key => {
   if (key === 'react') return fakeReact
   throw new Error(`unexpected require: ${key}`)
 })
-const { injectViewOptionsMenu, startViewOptionsWatcher, registerWorkspacePinMenu, shared } = plugin.__test
+const {
+  injectViewOptionsMenu, startViewOptionsWatcher, injectWorkspaceRowPin, startWorkspaceRowPinWatcher,
+  registerWorkspacePinMenu, shared,
+} = plugin.__test
 
 /** Localized strings the tests exercise, keyed by our message ids. */
 const messages = {
@@ -444,4 +468,100 @@ test('the workspace action menu stays hidden when the Host cannot be read', asyn
   assert.deepEqual(actions, [])
   dispose()
   delete globalThis.fetch
+})
+
+
+/** Build a stand-in for the shipped workspace header row. */
+function buildWorkspaceRow(workspaceId, title, { withMenu = true } = {}) {
+  const row = new FakeElement('div')
+  row.setAttribute('role', 'treeitem')
+  row.setAttribute('data-row-key', `workspace:${workspaceId}`)
+  const projectText = new FakeElement('span')
+  const titleSpan = new FakeElement('span')
+  titleSpan.textContent = title
+  projectText.appendChild(titleSpan)
+  row.appendChild(projectText)
+  const actions = new FakeElement('span')
+  row.appendChild(actions)
+  let menuButton = null
+  if (withMenu === true) {
+    menuButton = new FakeElement('button')
+    menuButton.setAttribute('data-context-menu-trigger', '')
+    menuButton.setAttribute('aria-haspopup', 'menu')
+    menuButton.classes.add('iconButton')
+    menuButton.appendChild(new FakeElement('svg'))
+    actions.appendChild(menuButton)
+  }
+  return { row, actions, menuButton }
+}
+
+const rowOptions = (pinnedIds, onToggle) => ({
+  isPinned: id => pinnedIds.has(id),
+  getLabels: () => ({ pin: '置顶工作区', unpin: '取消置顶' }),
+  onToggle,
+})
+
+test('adds a pin toggle as the first row action and toggles the pin state', () => {
+  const { row, actions } = buildWorkspaceRow('w1', 'Alpha')
+  const pinned = new Set()
+  const toggles = []
+  const first = injectWorkspaceRowPin(row, rowOptions(pinned, (id, next) => toggles.push([id, next])))
+  assert.equal(first.workspaceId, 'w1')
+  assert.equal(actions.childNodes[0], first.button)
+  assert.equal(first.button.getAttribute('data-workspace-sort-pin'), '1')
+  assert.equal(first.button.getAttribute('data-pinned'), 'false')
+  assert.equal(first.button.getAttribute('aria-label'), '置顶工作区: Alpha')
+  assert.match(first.button.innerHTML, /fill="none"/)
+
+  const event = first.button.click()
+  assert.deepEqual(toggles, [['w1', true]])
+  assert.equal(event.propagationStopped, true)
+
+  // The sidebar re-render keeps the native trigger; a rescan must not add a
+  // second button, only reflect the new pinned state.
+  pinned.add('w1')
+  assert.equal(injectWorkspaceRowPin(row, rowOptions(pinned, () => {})), null)
+  const buttons = actions.childNodes.filter(node => node.getAttribute('data-workspace-sort-pin') === '1')
+  assert.equal(buttons.length, 1)
+  assert.equal(buttons[0].getAttribute('data-pinned'), 'true')
+  assert.equal(buttons[0].getAttribute('aria-label'), '取消置顶: Alpha')
+  assert.match(buttons[0].innerHTML, /fill="currentColor"/)
+})
+
+test('a workspace row without its native menu trigger is left untouched', () => {
+  const { row } = buildWorkspaceRow('w2', 'Beta', { withMenu: false })
+  assert.equal(injectWorkspaceRowPin(row, rowOptions(new Set(), () => {})), null)
+  assert.equal(row.querySelector('button[data-workspace-sort-pin]'), null)
+})
+
+test('the row watcher adds the pin action to mounted workspace rows', async () => {
+  const { row } = buildWorkspaceRow('w3', 'Gamma')
+  const body = new FakeElement('body')
+  globalThis.document = {
+    body,
+    querySelectorAll: selector => (selector === '[data-row-key^="workspace:"]' ? [row] : []),
+  }
+  class RowObserver {
+    constructor(callback) {
+      this.callback = callback
+      RowObserver.last = this
+    }
+
+    observe() {}
+
+    disconnect() {}
+  }
+  globalThis.MutationObserver = RowObserver
+  const stop = startWorkspaceRowPinWatcher({
+    isPinned: () => false,
+    getLabels: () => ({ pin: '置顶工作区', unpin: '取消置顶' }),
+    onToggle: () => {},
+    subscribe: () => () => {},
+  })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const button = row.querySelector('button[data-workspace-sort-pin]')
+  assert.notEqual(button, null)
+  stop()
+  delete globalThis.document
+  delete globalThis.MutationObserver
 })

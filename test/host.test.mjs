@@ -397,3 +397,24 @@ test('a failed store write does not commit the new mode to memory', () => withHo
     app.dispose()
   }
 }))
+
+
+test('a pinned workspace stays first after a different workspace gets newer activity', () => withHome(async (home) => {
+  const app = await boot({ workspaces, sessions, dshHome: home })
+  const route = app.routes()
+  try {
+    await waitFor(() => app.registry.snapshot().join(',') === 'w2,w3,w1')
+    const pinned = await callRoute(route.handler, 'POST', '/workspace-sort/api/pin', { workspaceId: 'w1', pinned: true })
+    assert.deepEqual(pinned.body.workspaces.map(entry => entry.id), ['w1', 'w2', 'w3'])
+    // w2 becomes the most recently active workspace; the pinned one must not move.
+    app.ctx.emit('api-session/activity', 's2', Date.now() + 60_000)
+    await new Promise(resolve => setTimeout(resolve, 60))
+    assert.deepEqual(app.registry.snapshot(), ['w1', 'w2', 'w3'])
+    const state = await callRoute(route.handler, 'GET', '/workspace-sort/api/state')
+    assert.deepEqual(state.body.workspaces.map(entry => entry.id), ['w1', 'w2', 'w3'])
+    assert.equal(state.body.workspaces[0].pinned, true)
+    assert.equal(state.body.workspaces[1].pinned, false)
+  } finally {
+    app.dispose()
+  }
+}))

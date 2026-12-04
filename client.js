@@ -999,8 +999,153 @@ window.__ModuleLoader__.load({
         h('p', { className: 'dshws-note' }, t('footerNote')))
     }
 
+    // ---------------------------------------------------------------------
+    // Workspace header row action: a direct pin toggle cloned from the row's
+    // own menu trigger. The shipped row has no action slot either, so the
+    // button is cloned to inherit its geometry and hover behavior.
+    // ---------------------------------------------------------------------
+
+    /** Inline pin glyph for the cloned row button. */
+    function pinSvgMarkup(filled) {
+      const fill = filled === true ? 'currentColor' : 'none'
+      return '<svg viewBox="0 0 16 16" width="14" height="14" fill="' + fill + '" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9.4 1.8 14.2 6.6l-1.5 1.5-.9-.3-2.3 2.3.2 1.9-1.1 1.1-2.4-2.4-2.6 2.6-.7-.7 2.6-2.6L5 8.1l1.1-1.1 1.9.2 2.3-2.3-.3-.9z"/></svg>'
+    }
+
+    /** The workspace row that owns one node, or null. */
+    function owningWorkspaceRow(node) {
+      let current = node
+      while (current !== null && current !== undefined) {
+        if (typeof current.getAttribute === 'function') {
+          const key = current.getAttribute('data-row-key')
+          if (typeof key === 'string' && key.startsWith('workspace:')) return current
+        }
+        current = current.parentNode
+      }
+      return null
+    }
+
+    /** Reflect the current pin state, title, and glyph on one row button. */
+    function decorateRowPin(button, workspaceId, row, options) {
+      const pinned = options.isPinned(workspaceId) === true
+      const labels = options.getLabels()
+      const label = pinned ? labels.unpin : labels.pin
+      const title = row !== null && typeof row.textContent === 'string' ? row.textContent.trim() : ''
+      const accessible = title === '' ? label : `${label}: ${title}`
+      const previous = button.getAttribute('data-pinned')
+      if (previous === (pinned ? 'true' : 'false')) return
+      button.setAttribute('data-pinned', pinned ? 'true' : 'false')
+      button.setAttribute('aria-label', accessible)
+      button.setAttribute('title', accessible)
+      button.innerHTML = pinSvgMarkup(pinned)
+    }
+
+    /**
+     * Add (or refresh) the pin toggle in one workspace header row's actions.
+     * The button is cloned from the native menu trigger so it inherits the
+     * row's own icon geometry, hover slot, and tab order.
+     * @returns the created button, or null when the row is not a workspace row
+     *   or already had one (it is only refreshed in that case).
+     */
+    function injectWorkspaceRowPin(row, options) {
+      if (row === null || row === undefined || typeof row.querySelector !== 'function') return null
+      const rowKey = typeof row.getAttribute === 'function' ? row.getAttribute('data-row-key') : null
+      if (typeof rowKey !== 'string' || !rowKey.startsWith('workspace:')) return null
+      const workspaceId = rowKey.slice('workspace:'.length)
+      if (workspaceId === '') return null
+      const existing = row.querySelector('button[data-workspace-sort-pin]')
+      if (existing !== null) {
+        decorateRowPin(existing, workspaceId, row, options)
+        return null
+      }
+      const menuButton = row.querySelector('button[data-context-menu-trigger]')
+      if (menuButton === null || typeof menuButton.cloneNode !== 'function') return null
+      const actions = menuButton.parentNode
+      if (actions === null || actions === undefined || typeof actions.insertBefore !== 'function') return null
+      const button = menuButton.cloneNode(true)
+      for (const attribute of ['data-context-menu-trigger', 'aria-haspopup', 'aria-expanded']) {
+        if (typeof button.removeAttribute === 'function') button.removeAttribute(attribute)
+      }
+      button.setAttribute('data-workspace-sort-pin', '1')
+      button.setAttribute('draggable', 'false')
+      decorateRowPin(button, workspaceId, row, options)
+      const stop = (event) => {
+        if (event === null || typeof event !== 'object') return
+        if (typeof event.preventDefault === 'function') event.preventDefault()
+        if (typeof event.stopPropagation === 'function') event.stopPropagation()
+      }
+      if (typeof button.addEventListener === 'function') {
+        button.addEventListener('click', (event) => {
+          stop(event)
+          options.onToggle(workspaceId, options.isPinned(workspaceId) !== true)
+        })
+        button.addEventListener('pointerdown', stop)
+        button.addEventListener('mousedown', stop)
+      }
+      actions.insertBefore(button, actions.firstChild)
+      return { button, workspaceId }
+    }
+
+    /**
+     * Keep one pin toggle present in every mounted workspace header row and in
+     * sync with the shared pin state.
+     * @returns the disposer.
+     */
+    function startWorkspaceRowPinWatcher({ isPinned, getLabels, onToggle, subscribe }) {
+      const document_ = globalThis.document
+      const MutationObserver_ = globalThis.MutationObserver
+      if (document_ === null || document_ === undefined || document_.body === null || document_.body === undefined
+        || typeof MutationObserver_ !== 'function') return () => {}
+      let scheduled = false
+      let warned = false
+      const scan = () => {
+        scheduled = false
+        let rows
+        try { rows = document_.querySelectorAll('[data-row-key^="workspace:"]') } catch { return }
+        for (const row of rows) {
+          try {
+            injectWorkspaceRowPin(row, { isPinned, getLabels, onToggle })
+          } catch (error) {
+            if (!warned) {
+              warned = true
+              console.warn('[workspace-sort] could not add the workspace pin action:', error)
+            }
+          }
+        }
+      }
+      const schedule = () => {
+        if (scheduled) return
+        scheduled = true
+        if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(scan)
+        else setTimeout(scan, 0)
+      }
+      const observer = new MutationObserver_((records) => {
+        for (const record of records) {
+          const added = record.addedNodes
+          if (added === null || added === undefined) continue
+          for (const node of added) {
+            if (node !== null && typeof node === 'object' && node.nodeType === 1) { schedule(); return }
+          }
+        }
+      })
+      try {
+        observer.observe(document_.body, { childList: true, subtree: true })
+      } catch {
+        return () => {}
+      }
+      const unsubscribe = typeof subscribe === 'function' ? subscribe(schedule) : () => {}
+      schedule()
+      return () => {
+        try { observer.disconnect() } catch {}
+        try { unsubscribe?.() } catch {}
+      }
+    }
+
     /** Bind one native workspace action-menu entry. */
-    function registerWorkspacePinMenu({ contextMenus, t }) {
+    function registerWorkspacePinMenu({ contextMenus, t, commitPin = async (workspaceId, nextPinned) => {
+      const payload = await request('POST', 'pin', { workspaceId, pinned: nextPinned })
+      shared.apply(payload)
+      return payload
+    } }) {
       return contextMenus.register({
         id: 'workspace-sort.pin',
         target: 'workspace',
@@ -1022,8 +1167,7 @@ window.__ModuleLoader__.load({
             label: t(pinned ? 'menu.unpin' : 'menu.pin'),
             icon: { key: pinned ? 'workspace.unpin' : 'workspace.pin' },
             run: async () => {
-              const payload = await request('POST', 'pin', { workspaceId, pinned: !pinned })
-              shared.apply(payload)
+              await commitPin(workspaceId, !pinned)
               contextMenus.notify(t(pinned ? 'menu.unpinned' : 'menu.pinned'), true)
             },
             failureLabel: t('menu.pinFailed'),
@@ -1062,6 +1206,22 @@ window.__ModuleLoader__.load({
           try { await shared.refresh() } catch {}
         })()
 
+        /** Persist one pin toggle and refresh every surface from the answer. */
+        const commitPin = async (workspaceId, nextPinned) => {
+          const payload = await request('POST', 'pin', { workspaceId, pinned: nextPinned })
+          shared.apply(payload)
+          return payload
+        }
+        const reportPinFailure = (error) => {
+          console.warn('[workspace-sort] could not update the workspace pin:', error)
+          readContextMenus(ctx)?.notify?.(translate('menu.pinFailed'))
+        }
+        const toggleFromRow = (workspaceId, nextPinned) => {
+          void (async () => {
+            try { await commitPin(workspaceId, nextPinned) } catch (error) { reportPinFailure(error) }
+          })()
+        }
+
         // The menu service belongs to ui-context-menu and the workspace slot
         // to ui-workspace; waiting for that slot removes any activation-order
         // dependency (both are present in every Web profile).
@@ -1070,9 +1230,15 @@ window.__ModuleLoader__.load({
           if (contextMenus === undefined || contextMenus === null || typeof contextMenus.register !== 'function') {
             return () => {}
           }
-          return registerWorkspacePinMenu({ contextMenus, t: translate })
+          return registerWorkspacePinMenu({ contextMenus, t: translate, commitPin })
         })
         let viewOptionsErrorReported = false
+        ctx.effect(() => startWorkspaceRowPinWatcher({
+          isPinned: workspaceId => shared.pinned.has(workspaceId),
+          getLabels: () => ({ pin: translate('menu.pin'), unpin: translate('menu.unpin') }),
+          onToggle: toggleFromRow,
+          subscribe: listener => shared.subscribe(listener),
+        }), 'workspace-sort: workspace row pin action')
         ctx.effect(() => startViewOptionsWatcher({
           getMode: () => shared.mode,
           onPick: pickMode,
@@ -1109,6 +1275,8 @@ window.__ModuleLoader__.load({
       plugin.__test = {
         injectViewOptionsMenu,
         startViewOptionsWatcher,
+        injectWorkspaceRowPin,
+        startWorkspaceRowPinWatcher,
         registerWorkspacePinMenu,
         shared,
         MENU_LABELS,

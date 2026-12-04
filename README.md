@@ -23,7 +23,10 @@ The modes:
 | **手动 / Manual** | Only pinned workspaces move to the top; the rest keep the current order and no longer follow Session activity. Switching here from an automatic mode keeps the auto-sorted order until you drag again. |
 
 Pinned workspaces always lead, in pin order (most recently pinned first).
-A pin whose workspace was deleted is dropped on the next pass.
+The activity ordering only ever sorts the **unpinned** block: a workspace that
+just became active is never allowed to move above a pinned one, and the pinned
+block does not reshuffle by activity. A pin whose workspace was deleted is
+dropped on the next pass.
 
 ## Where it lives
 
@@ -32,6 +35,11 @@ A pin whose workspace was deleted is dropped on the next pass.
   activity yet) and session count, one pin toggle per workspace, and a reset
   action. The page refreshes its snapshot when the window regains focus; a
   failed request offers Retry.
+- **A workspace header row's action area** — a pin toggle appears as the first
+  hover action beside the row's ⋯ menu (the row's `rowActions`). It shows a
+  filled pin while the workspace is pinned, and toggles through the same route.
+  The row exposes no slot, so the button is cloned from the row's own menu
+  trigger to keep its geometry and hover behavior.
 - **A workspace row's action menu** (right-click or ⋯) — **Pin workspace /
   Unpin workspace**. The entry appears through the native `ctx.contextMenus`
   contribution mechanism and reuses the shipped pin glyphs.
