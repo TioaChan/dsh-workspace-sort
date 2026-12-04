@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Workspace order",
+    "description": "Order sidebar workspace groups by latest activity or by name, and pin workspaces that should stay on top. Choose the mode and pins under Settings → Workspace order; changes apply immediately and survive restarts. The plugin changes only the order of workspace groups — Session content, files, and workspace records are untouched."
+  }
+}

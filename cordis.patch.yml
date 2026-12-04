@@ -1,0 +1,10 @@
+# 工作区排序：Host 行 + 设置页
+#
+# `sortMode` 只是默认值：设置页保存过的排序方式会覆盖它。
+# 排序与置顶状态保存在 ~/.dsh/workspace-sort/state.json，改这里不需要删除状态文件。
+- insert:
+    - id: workspace-sort
+      name: '@local/dsh-workspace-sort'
+      config:
+        sortMode: recent
+        reorderDelayMs: 600

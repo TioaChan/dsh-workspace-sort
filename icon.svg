@@ -1,0 +1,21 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="dshwsBars" x1="5" y1="9" x2="28" y2="29" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#4338CA"/>
+    </linearGradient>
+    <linearGradient id="dshwsPin" x1="24" y1="5" x2="32" y2="14" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FBBF24"/>
+      <stop offset="1" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <!-- Sort bars, longest to shortest -->
+  <rect x="5" y="9" width="21" height="4.4" rx="2.2" fill="url(#dshwsBars)"/>
+  <rect x="5" y="16.2" width="15" height="4.4" rx="2.2" fill="url(#dshwsBars)" fill-opacity="0.82"/>
+  <rect x="5" y="23.4" width="9" height="4.4" rx="2.2" fill="url(#dshwsBars)" fill-opacity="0.62"/>
+  <!-- Pin head and stem -->
+  <circle cx="28.2" cy="10.6" r="3.6" fill="url(#dshwsPin)"/>
+  <path d="M25.8 13.4 23.6 19" stroke="#F59E0B" stroke-width="2" stroke-linecap="round"/>
+  <!-- Paired accent tick -->
+  <path d="M17.5 16.2h4.2" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.9"/>
+</svg>
