@@ -511,7 +511,7 @@ test('adds a pin toggle as the first row action and toggles the pin state', () =
   assert.equal(first.button.getAttribute('data-workspace-sort-pin'), '1')
   assert.equal(first.button.getAttribute('data-pinned'), 'false')
   assert.equal(first.button.getAttribute('aria-label'), '置顶工作区: Alpha')
-  assert.match(first.button.innerHTML, /fill="none"/)
+  assert.match(first.button.innerHTML, /dsw-icon-pin-outline-regular/)
 
   const event = first.button.click()
   assert.deepEqual(toggles, [['w1', true]])
@@ -525,7 +525,7 @@ test('adds a pin toggle as the first row action and toggles the pin state', () =
   assert.equal(buttons.length, 1)
   assert.equal(buttons[0].getAttribute('data-pinned'), 'true')
   assert.equal(buttons[0].getAttribute('aria-label'), '取消置顶: Alpha')
-  assert.match(buttons[0].innerHTML, /fill="currentColor"/)
+  assert.match(buttons[0].innerHTML, /dsw-icon-pin-fill-regular/)
 })
 
 test('a workspace row without its native menu trigger is left untouched', () => {

@@ -192,7 +192,7 @@ window.__ModuleLoader__.load({
 .dshws-pin:hover { border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary); }
 .dshws-pin[aria-pressed='true'] { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary-foreground, #fff); }
 .dshws-pin:disabled { opacity: 0.5; cursor: default; }
-.dshws-pinIcon { display: block; width: 12px; height: 12px; }
+.dshws-pinIcon { display: block; }
 .dshws-status { margin-top: 12px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }
 .dshws-error { color: var(--dsw-alias-state-error-primary); }
 .dshws-ok { color: var(--dsw-alias-state-success-primary); }
@@ -299,43 +299,32 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Filled or outlined pin glyph. */
-    function PinIcon(props) {
-      const filled = typeof props === 'object' && props !== null && props.filled === true
+    /** One icon from the host's icon sprite (the same mechanism native buttons use). */
+    function SpriteIcon(props) {
+      const icon = typeof props === 'object' && props !== null && typeof props.icon === 'string'
+        ? props.icon
+        : PIN_ICON_OUTLINE
+      const size = typeof props === 'object' && props !== null && Number.isFinite(props.size) ? props.size : 14
       return h('svg', {
-        viewBox: '0 0 16 16',
-        className: 'dshws-pinIcon',
-        fill: filled ? 'currentColor' : 'none',
-        stroke: 'currentColor',
-        strokeWidth: 1.4,
-        strokeLinecap: 'round',
-        strokeLinejoin: 'round',
-        'aria-hidden': true,
-        focusable: false,
-      },
-        h('path', { d: 'M9.4 1.8 14.2 6.6l-1.5 1.5-.9-.3-2.3 2.3.2 1.9-1.1 1.1-2.4-2.4-2.6 2.6-.7-.7 2.6-2.6L5 8.1l1.1-1.1 1.9.2 2.3-2.3-.3-.9z' }))
-    }
-
-    /** The Settings navigation glyph: ordered rows with a moving arrow. */
-    function OrderIcon(props) {
-      const size = typeof props === 'object' && props !== null && Number.isFinite(props.size) ? props.size : 16
-      return h('svg', {
-        viewBox: '0 0 16 16',
         width: size,
         height: size,
-        fill: 'none',
-        stroke: 'currentColor',
-        strokeWidth: 1.4,
-        strokeLinecap: 'round',
-        strokeLinejoin: 'round',
+        className: 'dshws-pinIcon',
+        'data-icon': icon,
         'aria-hidden': true,
         focusable: false,
-      },
-        h('path', { d: 'M2 3.8h8' }),
-        h('path', { d: 'M2 8h6' }),
-        h('path', { d: 'M2 12.2h4.5' }),
-        h('path', { d: 'M12.6 6.2 14.4 8l-1.8 1.8' }),
-        h('path', { d: 'M13.3 8h-3.1' }))
+      }, h('use', { href: `#${icon}` }))
+    }
+
+    /** Filled or outlined pin glyph from the host sprite. */
+    function PinIcon(props) {
+      const filled = typeof props === 'object' && props !== null && props.filled === true
+      return h(SpriteIcon, { icon: filled ? PIN_ICON_FILLED : PIN_ICON_OUTLINE, size: 14 })
+    }
+
+    /** The Settings navigation glyph: the shipped view-options (sliders) icon. */
+    function OrderIcon(props) {
+      const size = typeof props === 'object' && props !== null && Number.isFinite(props.size) ? props.size : 16
+      return h(SpriteIcon, { icon: 'dsw-icon-sliders-two-outline-regular', size })
     }
 
     /** Read the optional context-menu service without assuming activation order. */
@@ -1005,10 +994,20 @@ window.__ModuleLoader__.load({
     // button is cloned to inherit its geometry and hover behavior.
     // ---------------------------------------------------------------------
 
-    /** Inline pin glyph for the cloned row button. */
+    /** The shipped sprite glyph used by the native pin buttons. */
+    const PIN_ICON_FILLED = 'dsw-icon-pin-fill-regular'
+    const PIN_ICON_OUTLINE = 'dsw-icon-pin-outline-regular'
+
+    /** Markup for one sprite icon reference, matching the native icon components. */
+    function spriteIconMarkup(iconId, size) {
+      const dimension = size ?? 14
+      return '<svg width="' + dimension + '" height="' + dimension + '" data-icon="' + iconId
+        + '" aria-hidden="true"><use href="#' + iconId + '"></use></svg>'
+    }
+
+    /** The pin sprite glyph for the requested state. */
     function pinSvgMarkup(filled) {
-      const fill = filled === true ? 'currentColor' : 'none'
-      return '<svg viewBox="0 0 16 16" width="14" height="14" fill="' + fill + '" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9.4 1.8 14.2 6.6l-1.5 1.5-.9-.3-2.3 2.3.2 1.9-1.1 1.1-2.4-2.4-2.6 2.6-.7-.7 2.6-2.6L5 8.1l1.1-1.1 1.9.2 2.3-2.3-.3-.9z"/></svg>'
+      return spriteIconMarkup(filled === true ? PIN_ICON_FILLED : PIN_ICON_OUTLINE)
     }
 
     /** The workspace row that owns one node, or null. */

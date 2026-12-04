@@ -39,7 +39,10 @@ dropped on the next pass.
   hover action beside the row's ⋯ menu (the row's `rowActions`). It shows a
   filled pin while the workspace is pinned, and toggles through the same route.
   The row exposes no slot, so the button is cloned from the row's own menu
-  trigger to keep its geometry and hover behavior.
+  trigger to keep its geometry and hover behavior, and its glyph is the host's
+  own sprite icon (`dsw-icon-pin-fill-regular` / `dsw-icon-pin-outline-regular`,
+  the same `<use>` markup the native pin buttons render) rather than custom
+  artwork.
 - **A workspace row's action menu** (right-click or ⋯) — **Pin workspace /
   Unpin workspace**. The entry appears through the native `ctx.contextMenus`
   contribution mechanism and reuses the shipped pin glyphs.
