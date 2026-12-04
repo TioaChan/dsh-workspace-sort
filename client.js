@@ -97,6 +97,7 @@ window.__ModuleLoader__.load({
       'menu.unpinned': '已取消当前工作区的置顶',
       'menu.pinFailed': '更新工作区置顶失败',
       'menu.modeFailed': '保存工作区排序方式失败',
+      'menu.viewOptionsFailed': '无法把工作区排序加入「视图选项」菜单；请改用「设置 → 工作区排序」。',
     }
 
     const EN = {
@@ -154,6 +155,7 @@ window.__ModuleLoader__.load({
       'menu.unpinned': 'Workspace unpinned',
       'menu.pinFailed': 'Could not update the workspace pin',
       'menu.modeFailed': 'Could not save the workspace order',
+      'menu.viewOptionsFailed': 'Could not add workspace ordering to the view-options menu; use Settings → Workspace order instead.',
     }
 
     const CSS = `
@@ -624,6 +626,7 @@ window.__ModuleLoader__.load({
             if (!warned) {
               warned = true
               console.warn('[workspace-sort] could not augment the view-options menu:', error)
+              try { options.onError?.(error) } catch {}
             }
           }
         }
@@ -1069,9 +1072,15 @@ window.__ModuleLoader__.load({
           }
           return registerWorkspacePinMenu({ contextMenus, t: translate })
         })
+        let viewOptionsErrorReported = false
         ctx.effect(() => startViewOptionsWatcher({
           getMode: () => shared.mode,
           onPick: pickMode,
+          onError: () => {
+            if (viewOptionsErrorReported) return
+            viewOptionsErrorReported = true
+            readContextMenus(ctx)?.notify?.(translate('menu.viewOptionsFailed'))
+          },
           labels: {
             get recent() { return translate('menu.groupActivity') },
             get name() { return translate('menu.groupName') },
