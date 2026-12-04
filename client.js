@@ -1,14 +1,19 @@
 /**
  * dsh-workspace-sort — Client half.
  *
- * One Settings page ("工作区排序 / Workspace order"): the sorting mode and the
- * pin set. The Host half owns the ordering, the Session activity map, and the
- * store; this module only reads and writes through the plugin's own JSON route,
- * so the page stays correct after a reconnect without a second state owner.
+ * Three surfaces, one Host-owned state:
+ *  - Settings → 工作区排序: the complete control surface (mode, pin list, reset).
+ *  - The workspace section header's 视图选项 → 分组方式 menu: two more entries,
+ *    "按工作区活跃" and "按工作区名称". The native browser owns that menu and
+ *    exposes no slot, so the entries are cloned from the native items into the
+ *    open popup (DOM augmentation); if the markup ever stops matching, this
+ *    layer silently does nothing and the Settings page remains the fallback.
+ *  - The workspace row's action menu: one native `ctx.contextMenus` entry that
+ *    pins or unpins the clicked workspace.
  *
- * The page is a plain Settings section built from React and the host theme
- * tokens; it does not import any Harness Client package and does not touch DOM
- * it does not own.
+ * The Host half owns ordering, activity, and the store; this module reads and
+ * writes it through the plugin's JSON route. No Harness Client package is
+ * imported and no DOM outside the native view-options popup is touched.
  */
 window.__ModuleLoader__.load({
   id: '@local/dsh-workspace-sort',
@@ -21,10 +26,25 @@ window.__ModuleLoader__.load({
     const ROUTE = '/workspace-sort/api'
     const REQUEST_TIMEOUT_MS = 15_000
     const MODES = ['recent', 'name', 'manual']
+    const MENU_ATTR = 'data-workspace-sort-menu'
+    const ITEM_ATTR = 'data-workspace-sort-item'
+
+    /**
+     * The shipped workspace browser's menu labels in every built-in locale.
+     * They identify the native 分组方式 menu that has no extension slot; the
+     * active locale only contributes one of these values at a time.
+     */
+    const MENU_LABELS = {
+      groupBy: new Set(['分组方式', 'Group by', 'グループ化', 'Agrupar por', 'Regrouper par', 'Gruppieren nach', 'Группировать по']),
+      workspace: new Set(['按工作区', 'WorkSpace', 'ワークスペース', 'Espacio de trabajo', 'Espace de travail', 'Рабочее пространство', 'Espaço de trabalho']),
+      workspaceTree: new Set(['按工作区树', 'Workspace Tree', 'ワークスペースツリー', 'Árbol del espacio de trabajo', 'Arborescence de l', 'Arbeitsbereichsbaum', 'Дерево рабочей области', 'Árvore do espaço de trabalho']),
+      flat: new Set(['单列表', 'In one list', '1つのリスト', 'en una lista', 'Dans une liste', 'In einer Liste', 'В одном списке', 'Em uma lista']),
+      updated: new Set(['最近更新', 'Last updated', '最終更新', 'Última actualización', 'Dernière mise à jour', 'Zuletzt aktualisiert', 'Последнее обновление', 'Última atualização']),
+    }
 
     const ZH = {
       sectionTitle: '工作区排序',
-      description: '决定侧栏「工作区」分组的排列顺序：按最近活跃、按名称，或保持手动顺序；置顶的工作区始终排在最前。保存后立即重排，无需重启。',
+      description: '决定侧栏「工作区」分组的排列顺序：按最近活跃、按名称，或保持手动顺序；置顶的工作区始终排在最前。保存后立即重排，无需重启。侧栏「工作区」标题栏的「视图选项 → 分组方式」里也能直接切换，置顶也可以在工作区行的操作菜单里完成。',
       modeTitle: '排序方式',
       modeHint: '只改变工作区分组的顺序，工作区内的会话顺序不受影响。',
       'mode.recent.title': '按最近活跃',
@@ -69,11 +89,19 @@ window.__ModuleLoader__.load({
       invalidRequest: '请求无效：{message}',
       workspaceGone: '这个工作区已被删除，列表已刷新。',
       footerNote: '插件只改变工作区分组的顺序；会话内容、文件与工作区记录本身不会被修改。',
+      'menu.groupActivity': '按工作区活跃',
+      'menu.groupName': '按工作区名称',
+      'menu.pin': '置顶工作区',
+      'menu.unpin': '取消置顶',
+      'menu.pinned': '已置顶当前工作区',
+      'menu.unpinned': '已取消当前工作区的置顶',
+      'menu.pinFailed': '更新工作区置顶失败',
+      'menu.modeFailed': '保存工作区排序方式失败',
     }
 
     const EN = {
       sectionTitle: 'Workspace order',
-      description: 'Choose how sidebar workspaces are ordered — by latest activity, by name, or in the manual order — and pin the ones that should stay on top. Changes apply immediately without a restart.',
+      description: 'Choose how sidebar workspaces are ordered — by latest activity, by name, or in the manual order — and pin the ones that should stay on top. Changes apply immediately without a restart. The same modes are available under the workspace header\'s View options → Group by, and a workspace can be pinned from its row action menu.',
       modeTitle: 'Sorting mode',
       modeHint: 'Changes only the order of workspace groups; Sessions inside a workspace keep their own order.',
       'mode.recent.title': 'Latest activity',
@@ -118,6 +146,14 @@ window.__ModuleLoader__.load({
       invalidRequest: 'Invalid request: {message}',
       workspaceGone: 'That workspace was deleted; the list has been refreshed.',
       footerNote: 'The plugin only changes the order of workspace groups; Session content, files, and workspace records are never modified.',
+      'menu.groupActivity': 'By workspace activity',
+      'menu.groupName': 'By workspace name',
+      'menu.pin': 'Pin workspace',
+      'menu.unpin': 'Unpin workspace',
+      'menu.pinned': 'Workspace pinned',
+      'menu.unpinned': 'Workspace unpinned',
+      'menu.pinFailed': 'Could not update the workspace pin',
+      'menu.modeFailed': 'Could not save the workspace order',
     }
 
     const CSS = `
@@ -193,9 +229,15 @@ window.__ModuleLoader__.load({
      * leaving the page on "loading" forever; HTTP status and the Host's stable
      * error code stay on the thrown error for localized messages.
      */
-    async function request(method, route, body) {
+    async function request(method, route, body, options = {}) {
       const controller = new AbortController()
       const timer = setTimeout(() => { controller.abort() }, REQUEST_TIMEOUT_MS)
+      const external = options.signal
+      const forwardAbort = () => { controller.abort() }
+      if (external !== undefined && external !== null) {
+        if (external.aborted) controller.abort()
+        else if (typeof external.addEventListener === 'function') external.addEventListener('abort', forwardAbort, { once: true })
+      }
       try {
         const response = await fetch(apiUrl(`${ROUTE}/${route}`), {
           method,
@@ -215,6 +257,9 @@ window.__ModuleLoader__.load({
         return payload
       } finally {
         clearTimeout(timer)
+        if (external !== undefined && external !== null && typeof external.removeEventListener === 'function') {
+          external.removeEventListener('abort', forwardAbort)
+        }
       }
     }
 
@@ -291,8 +336,336 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M13.3 8h-3.1' }))
     }
 
+    /** Read the optional context-menu service without assuming activation order. */
+    function readContextMenus(ctx) {
+      try {
+        return ctx.get?.('contextMenus') ?? ctx.contextMenus
+      } catch {
+        return undefined
+      }
+    }
+
+    /** Shared Host-state cache for the menu surfaces and the Settings page. */
+    function createSharedState() {
+      return {
+        mode: null,
+        pinned: new Set(),
+        loadedAt: 0,
+        listeners: new Set(),
+        loaded() { return this.loadedAt > 0 },
+        loadedRecently() { return this.loadedAt > 0 && Date.now() - this.loadedAt < 30_000 },
+        apply(payload, notify = true) {
+          if (payload === null || typeof payload !== 'object') return
+          if (typeof payload.mode === 'string' && MODES.includes(payload.mode)) this.mode = payload.mode
+          if (Array.isArray(payload.workspaces)) {
+            this.pinned = new Set(payload.workspaces
+              .filter(workspace => workspace !== null && typeof workspace === 'object' && workspace.pinned === true)
+              .map(workspace => String(workspace.id)))
+          }
+          this.loadedAt = Date.now()
+          if (notify) this.emit()
+        },
+        emit() {
+          for (const listener of [...this.listeners]) {
+            try { listener() } catch {}
+          }
+        },
+        subscribe(listener) {
+          this.listeners.add(listener)
+          return () => { this.listeners.delete(listener) }
+        },
+        async refresh(options = {}) {
+          const payload = await request('GET', 'state', undefined, { signal: options.signal })
+          this.apply(payload)
+          return payload
+        },
+      }
+    }
+
+    // ---------------------------------------------------------------------
+    // Native 视图选项 menu augmentation (no slot exists for that menu).
+    // ---------------------------------------------------------------------
+
+    function elementText(element) {
+      if (element === null || element === undefined) return ''
+      return typeof element.textContent === 'string' ? element.textContent.trim() : ''
+    }
+
+    function findPresentationLabel(menu, labelSet) {
+      if (typeof menu?.querySelectorAll !== 'function') return null
+      let nodes
+      try { nodes = menu.querySelectorAll('[role="presentation"]') } catch { return null }
+      for (const node of nodes) {
+        if (labelSet.has(elementText(node))) return node
+      }
+      return null
+    }
+
+    function findItemButtonByLabel(menu, labelSet) {
+      if (typeof menu?.querySelectorAll !== 'function') return null
+      let buttons
+      try { buttons = menu.querySelectorAll('button[role="menuitem"]') } catch { return null }
+      for (const button of buttons) {
+        if (labelSet.has(elementText(button))) return button
+      }
+      return null
+    }
+
+    function collectGroupItems(groupLabel) {
+      const items = []
+      let node = groupLabel.nextElementSibling
+      while (node !== null && node !== undefined) {
+        const role = typeof node.getAttribute === 'function' ? node.getAttribute('role') : null
+        if (role === 'separator' || role === 'presentation') break
+        const button = typeof node.querySelector === 'function' ? node.querySelector('button[role="menuitem"]') : null
+        if (button === null) break
+        items.push({ wrapper: node, button, label: elementText(button) })
+        node = node.nextElementSibling
+      }
+      return items
+    }
+
+    function directSvgChild(button) {
+      const children = button?.children
+      if (children === undefined || children === null) return null
+      for (const child of children) {
+        const name = String(child.localName ?? child.tagName ?? '').toLowerCase()
+        if (name === 'svg') return child
+      }
+      return null
+    }
+
+    /**
+     * The ancestor-child of `ancestor` that contains `node` (e.g. the shipped
+     * item wrapper around a button that a Tooltip may wrap).
+     */
+    function directChildWithin(ancestor, node) {
+      let current = node
+      while (current !== null && current !== undefined && current.parentNode !== ancestor) {
+        current = current.parentNode
+      }
+      return current === null || current === undefined || current === ancestor ? null : current
+    }
+
+    function selectionDecoration(menu) {
+      let buttons
+      try { buttons = menu.querySelectorAll('button[role="menuitem"]') } catch { return null }
+      let selected = null
+      let plain = null
+      for (const button of buttons) {
+        if (directSvgChild(button) !== null) { if (selected === null) selected = button }
+        else if (plain === null) plain = button
+      }
+      if (selected === null || plain === null) return null
+      const extra = []
+      const selectedClasses = selected.classList
+      if (selectedClasses !== undefined && selectedClasses !== null) {
+        for (const name of selectedClasses) {
+          if (plain.classList === undefined || plain.classList === null || !plain.classList.contains(name)) extra.push(name)
+        }
+      }
+      return { extra, check: directSvgChild(selected) }
+    }
+
+    function markSelected(button, decoration) {
+      if (button.classList !== undefined && button.classList !== null) {
+        for (const name of decoration.extra) button.classList.add(name)
+      }
+      if (decoration.check !== null && typeof decoration.check.cloneNode === 'function') {
+        button.appendChild(decoration.check.cloneNode(true))
+      }
+    }
+
+    function clearSelected(button, decoration) {
+      if (button.classList !== undefined && button.classList !== null) {
+        for (const name of decoration.extra) button.classList.remove(name)
+      }
+      const svg = directSvgChild(button)
+      if (svg !== null && svg.parentNode === button) button.removeChild(svg)
+    }
+
+    function replaceItemLabel(button, sourceLabel, nextLabel) {
+      if (typeof button.querySelectorAll !== 'function') return false
+      const spans = button.querySelectorAll('span')
+      for (const span of spans) {
+        if (elementText(span) === sourceLabel) {
+          span.textContent = nextLabel
+          return true
+        }
+      }
+      return false
+    }
+
+    /**
+     * Clone the native 分组方式 group's presentation and add the two workspace
+     * sorting entries after "按工作区". The clones keep every host class and
+     * icon, so they render exactly like the shipped items.
+     * @returns the injected kinds, or null when the markup is not the expected
+     *   menu (the caller then leaves the popup untouched).
+     */
+    function injectViewOptionsMenu(menu, options = {}) {
+      if (menu === null || menu === undefined || typeof menu.querySelectorAll !== 'function') return null
+      const mode = typeof options.mode === 'string' && MODES.includes(options.mode) ? options.mode : null
+      let existing = []
+      try { existing = Array.from(menu.querySelectorAll(`[${ITEM_ATTR}]`)) } catch { existing = [] }
+      if (existing.length > 0) {
+        if (menu.getAttribute(MENU_ATTR) === (mode ?? '')) return null
+        for (const node of existing) {
+          if (node.parentNode !== null && node.parentNode !== undefined && typeof node.parentNode.removeChild === 'function') {
+            node.parentNode.removeChild(node)
+          }
+        }
+      }
+      const groupLabel = findPresentationLabel(menu, MENU_LABELS.groupBy)
+      if (groupLabel === null) return null
+      const groupItems = collectGroupItems(groupLabel)
+      if (groupItems.length < 3) return null
+      if (!MENU_LABELS.workspace.has(groupItems[0].label)
+        || !MENU_LABELS.workspaceTree.has(groupItems[1].label)
+        || !MENU_LABELS.flat.has(groupItems[2].label)) return null
+      const updatedButton = findItemButtonByLabel(menu, MENU_LABELS.updated)
+      const parent = groupLabel.parentNode
+      if (parent === null || parent === undefined || typeof parent.insertBefore !== 'function') return null
+      const updatedWrapper = updatedButton === null ? null : directChildWithin(parent, updatedButton)
+      if (updatedWrapper === null) return null
+
+      const decoration = selectionDecoration(menu)
+      const labels = options.labels !== null && typeof options.labels === 'object' ? options.labels : {}
+      const nativeWorkspaceButton = groupItems[0].button
+      let programmaticNativeClick = false
+      const activate = (kind) => {
+        programmaticNativeClick = true
+        try {
+          if (typeof nativeWorkspaceButton.click === 'function') nativeWorkspaceButton.click()
+        } catch {}
+        programmaticNativeClick = false
+        try { options.onPick?.(kind) } catch {}
+      }
+      if (typeof nativeWorkspaceButton.addEventListener === 'function') {
+        nativeWorkspaceButton.addEventListener('click', () => {
+          if (programmaticNativeClick) return
+          try { options.onPick?.('manual') } catch {}
+        }, true)
+      }
+
+      const buildItem = (sourceWrapper, sourceLabel, label, kind) => {
+        if (typeof sourceWrapper.cloneNode !== 'function') return null
+        const wrapper = sourceWrapper.cloneNode(true)
+        const button = typeof wrapper.querySelector === 'function' ? wrapper.querySelector('button[role="menuitem"]') : null
+        if (button === null) return null
+        if (typeof wrapper.setAttribute === 'function') wrapper.setAttribute(ITEM_ATTR, kind)
+        const svg = directSvgChild(button)
+        if (svg !== null && svg.parentNode === button) button.removeChild(svg)
+        if (decoration !== null && button.classList !== undefined && button.classList !== null) {
+          for (const name of decoration.extra) button.classList.remove(name)
+        }
+        replaceItemLabel(button, sourceLabel, label)
+        if (typeof button.removeAttribute === 'function') {
+          button.removeAttribute('aria-current')
+          button.removeAttribute('aria-expanded')
+        }
+        if (decoration !== null && mode === kind) markSelected(button, decoration)
+        if (typeof button.addEventListener === 'function') {
+          button.addEventListener('click', (event) => {
+            if (event !== null && typeof event === 'object') {
+              if (typeof event.preventDefault === 'function') event.preventDefault()
+              if (typeof event.stopPropagation === 'function') event.stopPropagation()
+            }
+            activate(kind)
+          }, true)
+        }
+        return { wrapper, button }
+      }
+
+      const recent = buildItem(
+        updatedWrapper,
+        elementText(updatedButton),
+        labels.recent ?? '按工作区活跃',
+        'recent',
+      )
+      const name = buildItem(
+        groupItems[0].wrapper,
+        groupItems[0].label,
+        labels.name ?? '按工作区名称',
+        'name',
+      )
+      if (recent === null || name === null) return null
+
+      parent.insertBefore(recent.wrapper, groupItems[1].wrapper)
+      parent.insertBefore(name.wrapper, groupItems[1].wrapper)
+      if (decoration !== null && (mode === 'recent' || mode === 'name') && directSvgChild(nativeWorkspaceButton) !== null) {
+        clearSelected(nativeWorkspaceButton, decoration)
+      }
+      if (typeof menu.setAttribute === 'function') menu.setAttribute(MENU_ATTR, mode ?? '')
+      return { injected: ['recent', 'name'] }
+    }
+
+    /**
+     * Watch for a native view-options popup and augment it once per open. The
+     * observer is installed by the plugin effect and disconnected on unload.
+     * @returns the disposer.
+     */
+    function startViewOptionsWatcher({ getMode, onPick, labels }) {
+      const document_ = globalThis.document
+      const MutationObserver_ = globalThis.MutationObserver
+      if (document_ === null || document_ === undefined || document_.body === null || document_.body === undefined
+        || typeof MutationObserver_ !== 'function') return () => {}
+      let scheduled = false
+      let warned = false
+      const scan = () => {
+        scheduled = false
+        let menus
+        try { menus = document_.querySelectorAll('[role="menu"]') } catch { return }
+        for (const menu of menus) {
+          if (findPresentationLabel(menu, MENU_LABELS.groupBy) === null) continue
+          try {
+            injectViewOptionsMenu(menu, { mode: getMode(), onPick, labels })
+          } catch (error) {
+            if (!warned) {
+              warned = true
+              console.warn('[workspace-sort] could not augment the view-options menu:', error)
+            }
+          }
+        }
+      }
+      const schedule = () => {
+        if (scheduled) return
+        scheduled = true
+        const run = typeof globalThis.requestAnimationFrame === 'function'
+          ? () => { globalThis.requestAnimationFrame(scan) }
+          : () => { setTimeout(scan, 0) }
+        run()
+      }
+      const observer = new MutationObserver_((records) => {
+        for (const record of records) {
+          const added = record.addedNodes
+          if (added === null || added === undefined) continue
+          for (const node of added) {
+            if (node === null || typeof node !== 'object' || node.nodeType !== 1) continue
+            if (typeof node.getAttribute === 'function' && node.getAttribute('role') === 'menu') { schedule(); return }
+            if (typeof node.querySelector === 'function') {
+              let nested = null
+              try { nested = node.querySelector('[role="menu"]') } catch { nested = null }
+              if (nested !== null) { schedule(); return }
+            }
+          }
+        }
+      })
+      try {
+        observer.observe(document_.body, { childList: true, subtree: true })
+      } catch {
+        return () => {}
+      }
+      return () => {
+        try { observer.disconnect() } catch {}
+      }
+    }
+
     /** Bound locale access installed by the module's apply. */
     const localeRef = { current: null }
+
+    /** Shared Host-state cache (one per plugin instance). */
+    const shared = createSharedState()
 
     /** The Settings page. */
     function WorkspaceSortSection() {
@@ -322,9 +695,10 @@ window.__ModuleLoader__.load({
         setBusy(key)
       }, [])
 
-      const applyPayload = useCallback((next) => {
+      const applyPayload = useCallback((next, notify = false) => {
         setState(next)
         setLoadError(null)
+        shared.apply(next, notify)
       }, [])
 
       const load = useCallback(async () => {
@@ -355,6 +729,12 @@ window.__ModuleLoader__.load({
         })()
         return () => { alive = false }
       }, [applyPayload, t])
+
+      // Another surface (the view-options menu or the workspace action menu)
+      // changed the Host state: refresh the page snapshot.
+      useEffect(() => shared.subscribe(() => {
+        if (busyRef.current === null) void load()
+      }), [load])
 
       // Refresh the snapshot when the window regains focus: activity and other
       // clients can change the order while Settings stays open.
@@ -616,7 +996,40 @@ window.__ModuleLoader__.load({
         h('p', { className: 'dshws-note' }, t('footerNote')))
     }
 
-    return {
+    /** Bind one native workspace action-menu entry. */
+    function registerWorkspacePinMenu({ contextMenus, t }) {
+      return contextMenus.register({
+        id: 'workspace-sort.pin',
+        target: 'workspace',
+        order: 90,
+        resolve: async (target, signal) => {
+          const workspaceId = target !== null && typeof target === 'object' && typeof target.workspaceId === 'string'
+            ? target.workspaceId
+            : ''
+          if (workspaceId === '') return []
+          try {
+            if (!shared.loadedRecently()) await shared.refresh({ signal })
+          } catch {
+            if (!shared.loaded()) return []
+          }
+          if (!shared.loaded()) return []
+          const pinned = shared.pinned.has(workspaceId)
+          return [{
+            id: pinned ? 'unpin' : 'pin',
+            label: t(pinned ? 'menu.unpin' : 'menu.pin'),
+            icon: { key: pinned ? 'workspace.unpin' : 'workspace.pin' },
+            run: async () => {
+              const payload = await request('POST', 'pin', { workspaceId, pinned: !pinned })
+              shared.apply(payload)
+              contextMenus.notify(t(pinned ? 'menu.unpinned' : 'menu.pinned'), true)
+            },
+            failureLabel: t('menu.pinFailed'),
+          }]
+        },
+      })
+    }
+
+    const plugin = {
       inject: ['slots', 'locale'],
       apply(ctx) {
         localeRef.current = {
@@ -624,6 +1037,47 @@ window.__ModuleLoader__.load({
           subscribe: listener => ctx.locale.subscribe(listener),
           active: () => ctx.locale.getLocale().active,
         }
+        const translate = ctx.locale.bind(NS)
+        /** Save a mode picked from the native view-options menu. */
+        const pickMode = (mode) => {
+          if (!MODES.includes(mode)) return
+          if (shared.mode === mode) return
+          void (async () => {
+            try {
+              const payload = await request('POST', 'mode', { mode })
+              shared.apply(payload)
+            } catch (error) {
+              console.warn('[workspace-sort] could not save the sorting mode:', error)
+              const contextMenus = readContextMenus(ctx)
+              contextMenus?.notify?.(translate('menu.modeFailed'))
+            }
+          })()
+        }
+
+        // Prime the cache so the native menus can label their entries from it.
+        void (async () => {
+          try { await shared.refresh() } catch {}
+        })()
+
+        // The menu service belongs to ui-context-menu and the workspace slot
+        // to ui-workspace; waiting for that slot removes any activation-order
+        // dependency (both are present in every Web profile).
+        ctx.slots.inject('sidebar.workspaces', () => {
+          const contextMenus = readContextMenus(ctx)
+          if (contextMenus === undefined || contextMenus === null || typeof contextMenus.register !== 'function') {
+            return () => {}
+          }
+          return registerWorkspacePinMenu({ contextMenus, t: translate })
+        })
+        ctx.effect(() => startViewOptionsWatcher({
+          getMode: () => shared.mode,
+          onPick: pickMode,
+          labels: {
+            get recent() { return translate('menu.groupActivity') },
+            get name() { return translate('menu.groupName') },
+          },
+        }), 'workspace-sort: view options menu')
+
         ctx.effect(() => ctx.locale.register(NS, 'zh', ZH))
         ctx.effect(() => ctx.locale.register(NS, 'en', EN))
         ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -638,5 +1092,21 @@ window.__ModuleLoader__.load({
         }, OrderIcon))
       },
     }
+
+    // Test-only hooks: the DOM augmentation cannot be exercised through the
+    // rendered app in an automated run, so a plain test harness may load this
+    // module with the flag set and call the same functions apply() installs.
+    if (globalThis.__DSH_WORKSPACE_SORT_TEST__ === true) {
+      plugin.__test = {
+        injectViewOptionsMenu,
+        startViewOptionsWatcher,
+        registerWorkspacePinMenu,
+        shared,
+        MENU_LABELS,
+        MENU_ATTR,
+        ITEM_ATTR,
+      }
+    }
+    return plugin
   },
 })

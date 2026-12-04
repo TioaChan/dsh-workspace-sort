@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-workspace-sort",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Sort DeepSeek Harness sidebar workspaces by latest activity or name, and pin workspaces to the top.",
@@ -37,7 +37,9 @@
     "client": {
       "platform": "web",
       "immediately": true,
-      "inject": ["@deepseek-ai/dsh-client-locale"]
+      "inject": [
+        "@deepseek-ai/dsh-client-locale"
+      ]
     }
   }
 }

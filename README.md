@@ -5,7 +5,16 @@ and lets you **pin** workspaces to the top.
 
 DSH sorts Sessions inside a workspace; the workspace groups themselves always
 render in the Host registry's durable order. This bundle owns that durable
-order and applies the mode you choose in **Settings → 工作区排序 / Workspace order**:
+order and applies the mode you choose. The mode is reachable from three places:
+
+- the workspace section header's **View options → Group by** menu, which gains
+  **By workspace activity** and **By workspace name** entries next to the
+  shipped grouping modes;
+- **Settings → 工作区排序 / Workspace order**, the full control surface;
+- choosing the shipped **Group by → WorkSpace** means manual order (only pins
+  move, the registry order you drag is kept).
+
+The modes:
 
 | Mode | What it does |
 | --- | --- |
@@ -23,6 +32,14 @@ A pin whose workspace was deleted is dropped on the next pass.
   activity yet) and session count, one pin toggle per workspace, and a reset
   action. The page refreshes its snapshot when the window regains focus; a
   failed request offers Retry.
+- **A workspace row's action menu** (right-click or ⋯) — **Pin workspace /
+  Unpin workspace**. The entry appears through the native `ctx.contextMenus`
+  contribution mechanism and reuses the shipped pin glyphs.
+- **View options → Group by** — the two workspace-ordering entries are cloned
+  into the shipped popup because that menu exposes no extension slot. This is
+  a DOM-level augmentation with a defensive fallback: if a future DSH build
+  changes the menu markup, the entries simply do not appear and the Settings
+  page remains the complete control surface.
 
 Changes apply immediately; no restart or page refresh is needed. The order is
 written through `workspaceRegistry.insertBefore`, so it survives restarts and
@@ -46,8 +63,11 @@ restores the config default and clears pins.
 ## Notes and limits
 
 - Reordering the durable registry is a real write. In the two automatic modes a
-  manual drag is re-sorted on the next activity or workspace change; use **手动**
-  if you want drag order to be authoritative.
+  manual drag is re-sorted on the next activity or workspace change; choose
+  **Manual** (or the shipped **Group by → WorkSpace**) if you want drag order to
+  be authoritative.
+- The View options entries rely on the shipped menu's DOM shape (labels, item
+  wrappers). Failure is silent by design; the Settings page always works.
 - "Latest activity" reads one `sessionController.list()` snapshot at startup
   and then follows `api-session/added` / `api-session/activity`; it never polls.
   Without that service the mode falls back to workspace creation time.
@@ -67,9 +87,11 @@ the bundle and open **Settings → 工作区排序**.
 ## Development
 
 ```sh
-node --test test/core.test.mjs
+node --test 'test/*.test.mjs'
 ```
 
 The pure ordering rules live in `lib/core.js`; `index.js` is the Host half
-(registry writes, activity tracking, JSON route) and `client.js` is the
-Settings page.
+(registry writes, activity tracking, JSON route) and `client.js` holds the
+Settings page plus the two native menu integrations. Tests cover the ordering
+rules, the Host route, the view-options augmentation against a DOM double, and
+the workspace pin menu contribution.
