@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-workspace-sort",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
   "description": "Sort DeepSeek Harness sidebar workspaces by latest activity or name, and pin workspaces to the top.",

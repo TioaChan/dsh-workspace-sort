@@ -418,3 +418,56 @@ test('a pinned workspace stays first after a different workspace gets newer acti
     app.dispose()
   }
 }))
+
+test('a blank placeholder Session never reorders its workspace', () => withHome(async (home) => {
+  const blankAt = now
+  const blankSession = summary('sBlank', blankAt, { blank: true })
+  const app = await boot({
+    workspaces: [
+      workspace('w1', 'Alpha', ['s1', 'sBlank']),
+      workspace('w2', 'Beta', ['s2']),
+      workspace('w3', 'Gamma', ['s3']),
+    ],
+    sessions: [
+      summary('s1', now - 4 * DAY),
+      summary('s2', now - 1 * DAY),
+      summary('s3', now - 2 * DAY),
+      blankSession,
+    ],
+    dshHome: home,
+  })
+  try {
+    // The blank New Session row was created "now", but only real session
+    // activity counts: Beta (yesterday) stays first and Alpha (four days ago)
+    // stays last.
+    await waitFor(() => app.registry.snapshot().join(',') === 'w2,w3,w1')
+    const route = app.routes()
+    const state = await callRoute(route.handler, 'GET', '/workspace-sort/api/state')
+    assert.deepEqual(state.body.workspaces.map(entry => entry.id), ['w2', 'w3', 'w1'])
+    assert.equal(state.body.workspaces.find(entry => entry.id === 'w1').lastActivityAt, now - 4 * DAY)
+    // Announcing it again (agent created/disposed while switching away) changes nothing.
+    app.ctx.emit('api-session/added', blankSession)
+    await new Promise(resolve => setTimeout(resolve, 80))
+    assert.deepEqual(app.registry.snapshot(), ['w2', 'w3', 'w1'])
+    // Its first real prompt is activity, so the workspace finally rises.
+    app.ctx.emit('api-session/activity', 'sBlank', blankAt + 1)
+    await waitFor(() => app.registry.snapshot().join(',') === 'w1,w2,w3')
+  } finally {
+    app.dispose()
+  }
+}))
+
+test('a non-blank added Session still raises its workspace', () => withHome(async (home) => {
+  const app = await boot({
+    workspaces: [workspace('w1', 'Alpha', ['s1']), workspace('w2', 'Beta', ['s2'])],
+    sessions: [summary('s1', now - 2 * DAY), summary('s2', now - 3 * DAY)],
+    dshHome: home,
+  })
+  try {
+    await waitFor(() => app.registry.snapshot().join(',') === 'w1,w2')
+    app.ctx.emit('api-session/added', summary('s2', now, { title: 'A real session' }))
+    await waitFor(() => app.registry.snapshot().join(',') === 'w2,w1')
+  } finally {
+    app.dispose()
+  }
+}))

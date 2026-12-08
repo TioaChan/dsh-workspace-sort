@@ -18,7 +18,7 @@ The modes:
 
 | Mode | What it does |
 | --- | --- |
-| **按最近活跃 / Latest activity** | Workspaces whose Sessions received a user prompt most recently rise to the top. Activity is the same number the Session list shows: `max(Session.createdAt, last user prompt time)`, falling back to the workspace creation time when it has no Session. |
+| **按最近活跃 / Latest activity** | Workspaces whose Sessions received a user prompt most recently rise to the top. Activity is the same number the Session list shows: `max(Session.createdAt, last user prompt time)`, falling back to the workspace creation time when it has no Session. Only Sessions with real content count: a blank placeholder Session (created but never prompted, hidden again after switching away) never contributes activity. |
 | **按名称 / Name** | Natural title order (`Project 2` before `Project 10`). |
 | **手动 / Manual** | Only pinned workspaces move to the top; the rest keep the current order and no longer follow Session activity. Switching here from an automatic mode keeps the auto-sorted order until you drag again. |
 

@@ -166,6 +166,10 @@ async function loadActivity(app) {
     const items = Array.isArray(listed?.items) ? listed.items : []
     for (const item of items) {
       if (typeof item?.sessionId !== 'string') continue
+      // A blank Session is the provisional 'New Session' row: it is listed only
+      // while selected and hidden again after switching away. Its creation time
+      // is not user activity, so it must never reorder the Workspace list.
+      if (item.blank === true) continue
       if (typeof item.updatedAt !== 'number' || !Number.isFinite(item.updatedAt)) continue
       app.activity.set(item.sessionId, item.updatedAt)
     }
@@ -533,6 +537,9 @@ export function apply(ctx, config) {
     const sessionId = typeof summary?.sessionId === 'string' ? summary.sessionId : ''
     const updatedAt = typeof summary?.updatedAt === 'number' ? summary.updatedAt : NaN
     if (sessionId === '' || !Number.isFinite(updatedAt)) return
+    // The same placeholder rule as the seed read: a blank Session (agent created
+    // or disposed, still without a prompt) contributes no activity.
+    if (summary?.blank === true) return
     const previous = app.activity.get(sessionId) ?? 0
     if (updatedAt > previous) app.activity.set(sessionId, updatedAt)
     scheduleApply(app)
