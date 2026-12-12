@@ -84,7 +84,7 @@ restores the config default and clears pins.
   Without that service the mode falls back to workspace creation time.
 - Sessions inside a workspace, archived state, and workspace records are never
   modified.
-- Built and verified against DSH `0.2.2-rc.5`.
+- Built against DSH `0.2.2-rc.5`; smoke-tested in the local Web UI on `0.2.2-rc.5` and `0.3.0-alpha.1`. Other 0.3 releases and the 0.3 desktop app are not verified.
 
 ## Install
 

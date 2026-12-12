@@ -97,7 +97,7 @@ async function waitFor(predicate, timeout = 4000) {
 }
 
 /** One in-process HTTP request against the plugin route handler. */
-function callRoute(handler, method, path, body) {
+function callRoute(handler, method, path, body, peer) {
   return new Promise((resolve, reject) => {
     const request = Readable.from(body === undefined ? [] : [JSON.stringify(body)])
     request.method = method
@@ -117,7 +117,7 @@ function callRoute(handler, method, path, body) {
         }
       },
     }
-    Promise.resolve(handler(request, response)).catch(reject)
+    Promise.resolve(handler(request, response, peer)).catch(reject)
   })
 }
 
@@ -125,7 +125,7 @@ function callRoute(handler, method, path, body) {
  * Boot one plugin instance against fakes.
  * @returns handles used by the assertions.
  */
-async function boot({ workspaces, sessions, dshHome, store, config = {} }) {
+async function boot({ workspaces, sessions, dshHome, store, config = {}, connection = { requestRejection: () => undefined }, delaySessionController = false }) {
   process.env.DSH_HOME = dshHome
   if (store !== undefined) {
     await mkdir(join(dshHome, 'workspace-sort'), { recursive: true })
@@ -134,14 +134,20 @@ async function boot({ workspaces, sessions, dshHome, store, config = {} }) {
   const registry = createRegistry(workspaces)
   let routes
   const sessionController = { list: async () => ({ items: sessions }) }
-  const connection = { requestRejection: () => undefined }
   const webServer = {
-    register({ path, handler }) {
-      routes = { path, handler }
+    register({ path, handler, auth }) {
+      routes = { path, handler, auth }
       return () => { routes = undefined }
     },
   }
   const ctx = createContext({ workspaceRegistry: registry, sessionController, webServer, connection })
+  let mountSessionController
+  if (delaySessionController) {
+    ctx.inject = (services, ready) => {
+      assert.deepEqual(services, ['sessionController'])
+      mountSessionController = () => ready(ctx)
+    }
+  }
   registry.onOrder = () => {
     ctx.emit('domain/changed', {
       domain: 'workspace',
@@ -152,7 +158,7 @@ async function boot({ workspaces, sessions, dshHome, store, config = {} }) {
     })
   }
   const dispose = apply(ctx, { reorderDelayMs: 0, ...config })
-  return { ctx, registry, dispose, routes: () => routes }
+  return { ctx, registry, dispose, routes: () => routes, mountSessionController }
 }
 
 async function withHome(fn) {
@@ -469,5 +475,59 @@ test('a non-blank added Session still raises its workspace', () => withHome(asyn
     await waitFor(() => app.registry.snapshot().join(',') === 'w2,w1')
   } finally {
     app.dispose()
+  }
+}))
+
+test('new authenticated WebServer route accepts only the owner Peer', () => withHome(async (home) => {
+  const plugin = await boot({ workspaces, sessions, dshHome: home, connection: {} })
+  try {
+    const { handler, auth } = plugin.routes()
+    const path = '/workspace-sort/api/state'
+    assert.equal(auth, 'required')
+    assert.equal((await callRoute(handler, 'GET', path)).status, 503)
+    assert.equal((await callRoute(handler, 'GET', path, undefined, { principal: { kind: 'owner' } })).status, 200)
+    assert.equal((await callRoute(handler, 'GET', path, undefined, { principal: { kind: 'remote' } })).status, 403)
+    const write = await callRoute(handler, 'POST', '/workspace-sort/api/pin', { workspaceId: 'w1', pinned: true }, { principal: { kind: 'remote' } })
+    assert.equal(write.status, 403)
+    assert.equal((await callRoute(handler, 'GET', path, undefined, { principal: { kind: 'owner' } })).body.workspaces.find(row => row.id === 'w1').pinned, false)
+  } finally {
+    plugin.dispose()
+  }
+}))
+
+test('legacy connection keeps its unauthenticated and untrusted-source status codes', () => withHome(async (home) => {
+  let rejection = 401
+  const plugin = await boot({ workspaces, sessions, dshHome: home, connection: { requestRejection: () => rejection } })
+  try {
+    const { handler } = plugin.routes()
+    const path = '/workspace-sort/api/state'
+    assert.equal((await callRoute(handler, 'GET', path)).status, 401)
+    rejection = 403
+    assert.equal((await callRoute(handler, 'GET', path)).status, 403)
+    rejection = undefined
+    assert.equal((await callRoute(handler, 'GET', path)).status, 200)
+  } finally {
+    plugin.dispose()
+  }
+}))
+
+test('waits for historical activity rather than rewriting saved order during Web startup', () => withHome(async (home) => {
+  const plugin = await boot({
+    workspaces: [workspaces[1], workspaces[2], { ...workspaces[0], createdAt: '2026-01-02T00:00:00.000Z' }],
+    sessions,
+    dshHome: home,
+    delaySessionController: true,
+  })
+  try {
+    await new Promise(resolve => setTimeout(resolve, 25))
+    assert.deepEqual(plugin.registry.snapshot(), ['w2', 'w3', 'w1'])
+    assert.equal(plugin.registry.moves.length, 0)
+    await plugin.mountSessionController()
+    const result = await callRoute(plugin.routes().handler, 'GET', '/workspace-sort/api/state')
+    assert.equal(result.body.capabilities.activitySeeded, true)
+    assert.deepEqual(result.body.workspaces.map(workspace => workspace.id), ['w2', 'w3', 'w1'])
+    assert.equal(plugin.registry.moves.length, 0)
+  } finally {
+    plugin.dispose()
   }
 }))

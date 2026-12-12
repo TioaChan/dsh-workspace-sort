@@ -6,10 +6,10 @@
   "description": "Sort DeepSeek Harness sidebar workspaces by latest activity or name, and pin workspaces to the top.",
   "engines": {
     "node": ">=22",
-    "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+    "dsh": ">=0.2.2-rc.1 <0.3.0-0 || 0.3.0-alpha.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-client-locale": ">=0.2.2-rc.1 <0.3.0-0"
+    "@deepseek-ai/dsh-client-locale": ">=0.2.2-rc.1 <0.3.0-0 || 0.3.0-alpha.1"
   },
   "exports": {
     ".": "./index.js",

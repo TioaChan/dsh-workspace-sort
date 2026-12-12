@@ -152,8 +152,8 @@ function scheduleApply(app, delay) {
  * @param app - the plugin instance state.
  * @returns whether the initial activity map could be read.
  */
-async function loadActivity(app) {
-  const controller = app.ctx.get('sessionController')
+async function loadActivity(app, ctx = app.ctx) {
+  const controller = ctx.get('sessionController')
   if (controller === undefined || typeof controller.list !== 'function') {
     app.ctx.logger?.warn?.('workspace-sort: sessionController is unavailable; recent sorting falls back to Workspace creation time')
     return false
@@ -171,7 +171,8 @@ async function loadActivity(app) {
       // is not user activity, so it must never reorder the Workspace list.
       if (item.blank === true) continue
       if (typeof item.updatedAt !== 'number' || !Number.isFinite(item.updatedAt)) continue
-      app.activity.set(item.sessionId, item.updatedAt)
+      const previous = app.activity.get(item.sessionId) ?? Number.NEGATIVE_INFINITY
+      if (item.updatedAt > previous) app.activity.set(item.sessionId, item.updatedAt)
     }
     return true
   } catch (error) {
@@ -443,18 +444,26 @@ function describeFailure(error) {
 function registerRoutes(app) {
   const webServer = app.ctx.get('webServer')
   if (webServer === undefined || typeof webServer.register !== 'function') return undefined
-  const dispatch = async (request, response) => {
+  const dispatch = async (request, response, peer) => {
     try {
-      const connection = app.ctx.get('connection')
-      if (connection === undefined || typeof connection.requestRejection !== 'function') {
-        return sendJson(response, 503, { ok: false, error: 'connection service unavailable', code: 'unavailable' })
-      }
-      // The Web UI's own same-origin requests pass; anything else gets the
-      // rejection status the connection service chose (401 unauthenticated,
-      // 403 untrusted origin) instead of a blanket 403.
-      const rejection = connection.requestRejection(request)
-      if (rejection !== undefined) {
-        return sendJson(response, rejection, { ok: false, error: 'forbidden', code: 'rejected' })
+      if (peer !== undefined) {
+        // DSH 0.3 checks the request source and authenticates before dispatch.
+        // Not every authenticated Peer is the local owner: this API mutates
+        // shared workspace order and exposes local paths.
+        if (peer?.principal?.kind !== 'owner') {
+          return sendJson(response, 403, { ok: false, error: 'forbidden', code: 'rejected' })
+        }
+      } else {
+        // DSH 0.2 has no authenticated WebServer route handlers. Keep its
+        // Connection fence, and fail closed when neither API is available.
+        const connection = app.ctx.get('connection')
+        if (connection === undefined || typeof connection.requestRejection !== 'function') {
+          return sendJson(response, 503, { ok: false, error: 'connection service unavailable', code: 'unavailable' })
+        }
+        const rejection = connection.requestRejection(request)
+        if (rejection !== undefined) {
+          return sendJson(response, rejection, { ok: false, error: 'forbidden', code: 'rejected' })
+        }
       }
       const url = new URL(request.url ?? '/', 'http://localhost')
       const route = url.pathname.slice(ROUTE_PREFIX.length).replace(/^\//, '')
@@ -491,6 +500,7 @@ function registerRoutes(app) {
   }
   return webServer.register({
     kind: 'prefix',
+    auth: 'required',
     path: ROUTE_PREFIX,
     handler: dispatch,
   })
@@ -550,17 +560,32 @@ export function apply(ctx, config) {
     scheduleApply(app)
   })
 
-  void (async () => {
+  const initialized = (async () => {
     try {
       const stored = await readStore(app.config.sortMode)
       if (app.disposed) return
       app.state = stored
-      app.activitySeeded = await loadActivity(app)
-      await applyOrder(app)
     } catch (error) {
       ctx.logger?.warn?.(`workspace-sort: initialization failed: ${String(error)}`)
     }
   })()
+
+  const seedActivity = async (scope) => {
+    await initialized
+    if (app.disposed) return
+    app.activitySeeded = await loadActivity(app, scope)
+    await applyOrder(app)
+  }
+  // The session controller may mount after this bundle's required registry.
+  // Wait for its readiness without blocking registry-only profiles.
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['sessionController'], seedActivity)
+    // A registry-only profile has no Web route and may never mount a session
+    // controller. Preserve its creation-time fallback.
+    if (disposeRoute === undefined) void initialized.then(() => applyOrder(app))
+  } else {
+    void seedActivity(ctx)
+  }
 
   return () => {
     app.disposed = true
