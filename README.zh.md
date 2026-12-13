@@ -71,10 +71,12 @@ config:
   时退化为按工作区创建时间排序。
 - 不会修改工作区内的会话、归档状态或工作区记录本身。
 - 在 DSH `0.2.2-rc.5` 上开发；在 DSH NEXT `2.0.26-next`（内置 DSH
-  `0.2.3-alpha.4`、macOS、本地 Web GUI）上核对了 Host/Client 契约，设置页
-  `settings.section` 已在实时客户端注册。另在 `0.2.2-rc.5`、`0.3.0-alpha.1`
-  和 `0.3.0-rc.1` 的本地 Web 界面上做过冒烟验证（RC 使用 Linux x64 版
-  DSH NEXT `2.0.27-next` 内置运行时）。未验证原生桌面窗口与 Windows 版。
+  `0.2.3-alpha.4`）和 `2.0.27-next`（内置 `0.3.0-rc.1`）的 macOS 本地
+  Web GUI 上核对了 Host/Client 契约，`settings.section` 与
+  `settings.section.icon` 均已在实时客户端注册。另在 `0.2.2-rc.5`、
+  `0.3.0-alpha.1` 和 `0.3.0-rc.1` 的本地 Web 界面上做过冒烟验证（RC 使用
+  Linux x64 版 DSH NEXT `2.0.27-next` 内置运行时）。未验证原生桌面窗口与
+  Windows 版。
 
 ## 安装
 

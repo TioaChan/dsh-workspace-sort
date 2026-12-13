@@ -85,11 +85,12 @@ restores the config default and clears pins.
 - Sessions inside a workspace, archived state, and workspace records are never
   modified.
 - Built against DSH `0.2.2-rc.5`; host and client checked against
-  `0.2.3-alpha.4` (DSH NEXT `2.0.26-next`, macOS, local Web GUI), including
-  the live `settings.section` registration. Also smoke-tested on `0.2.2-rc.5`,
-  `0.3.0-alpha.1`, and `0.3.0-rc.1` (the RC on Linux x64 with DSH NEXT
-  `2.0.27-next`). The native desktop window and Windows builds have not been
-  verified.
+  `0.2.3-alpha.4` (DSH NEXT `2.0.26-next`) and `0.3.0-rc.1` (DSH NEXT
+  `2.0.27-next`) on macOS with the local Web GUI, including the live
+  `settings.section` / `settings.section.icon` registration. Also smoke-tested
+  on `0.2.2-rc.5`, `0.3.0-alpha.1`, and `0.3.0-rc.1` (the RC on Linux x64
+  with DSH NEXT `2.0.27-next`). The native desktop window and Windows builds
+  have not been verified.
 
 ## Install
 
